@@ -269,6 +269,7 @@ label.t{font-size:16px;font-weight:700;color:var(--slate700)}
   <div class="seg" id="parent-tabs">
     <button data-tab="quizzes" aria-pressed="true">考卷</button>
     <button data-tab="report" aria-pressed="false">錯了哪些單字</button>
+    <button data-tab="settings" aria-pressed="false">設定</button>
   </div>
 
   <!-- 考卷管理 -->
@@ -333,6 +334,18 @@ label.t{font-size:16px;font-weight:700;color:var(--slate700)}
     </div>
     <ul class="list" id="report-list"></ul>
     <div class="row"><span class="spacer"></span><button class="btn small danger" id="btn-clear-report" data-icon="trash">清除全部紀錄</button></div>
+  </section>
+
+  <!-- 設定：考試方式 -->
+  <section class="card" id="tab-settings" hidden>
+    <div class="card-head">
+      <h2>🏁 考試方式</h2>
+      <p>選「每個單字都直接考最後一關」時，每個單字一開始就整個挖空，孩子要自己拼出全部字母，不會從第 1 關開始。</p>
+    </div>
+    <div class="seg" id="final-only-seg">
+      <button data-v="off" aria-pressed="true">🪜 從第 1 關開始，一關一關考</button>
+      <button data-v="on" aria-pressed="false">🏁 每個單字都直接考最後一關</button>
+    </div>
   </section>
 </section>
 
@@ -623,8 +636,10 @@ function setTab(tab) {
   $('parent-tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   $('tab-quizzes').hidden = tab !== 'quizzes';
   $('tab-report').hidden = tab !== 'report';
+  $('tab-settings').hidden = tab !== 'settings';
   if (tab === 'quizzes') renderQuizzes();
   if (tab === 'report') renderReport();
+  if (tab === 'settings') renderSettings();
 }
 $('parent-tabs').querySelectorAll('button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 $('btn-parent-back').addEventListener('click', goHome);
@@ -794,6 +809,18 @@ $('btn-clear-report').addEventListener('click', () => {
   saveMistakes([]); saveScore(0); renderReport();
 });
 
+/* ---------- 設定：每個單字都直接考最後一關 ---------- */
+const STORAGE_FINAL_ONLY = 'spellingGame.finalOnly';   // true = 每個單字都直接考最後一關
+function finalOnly() { return store.get(STORAGE_FINAL_ONLY, false) === true; }
+function renderSettings() {
+  const v = finalOnly() ? 'on' : 'off';
+  $('final-only-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+}
+$('final-only-seg').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  store.set(STORAGE_FINAL_ONLY, b.dataset.v === 'on');
+  renderSettings();
+}));
+
 /* =============================================================
    ★ 核心：漸進式挖空邏輯 ★
 
@@ -886,7 +913,12 @@ function nextWord() {
   game.current = game.queue.shift();
   game.wrongThisWord = false;
   updateCounts();
-  startStage(1);
+  startStage(firstStage());
+}
+
+// 每個單字從哪一關開始：平常從第 1 關；家長開啟「直接考最後一關」時，直接從最後一關開始
+function firstStage() {
+  return finalOnly() ? getTotalStages(game.current.en) : 1;
 }
 
 /* 一輪考完：顯示這次錯了哪些單字 */
@@ -957,8 +989,9 @@ function startStage(stage) {
 
   $('hint-zh').textContent = game.current.zh;
   $('feedback').textContent = ''; $('feedback').className = 'feedback';
-  $('stage-label').textContent = `第 ${stage} / ${game.totalStages} 關`;
-  $('stage-bar').style.width = ((stage - 1) / game.totalStages * 100) + '%';
+  $('stage-label').textContent = finalOnly() ? '最後一關' : `第 ${stage} / ${game.totalStages} 關`;
+  $('stage-dots').hidden = finalOnly();   // 直接考最後一關時，不顯示關卡圓點
+  $('stage-bar').style.width = finalOnly() ? '0%' : ((stage - 1) / game.totalStages * 100) + '%';
   const hidden = game.mask.filter(Boolean).length;
   $('stage-hint').textContent = stage === game.totalStages ? '最後一關：整個單字自己拼出來' : `填上前面 ${hidden} 個字母`;
 
@@ -1200,7 +1233,7 @@ $('btn-practice-mistakes').addEventListener('click', startMistakePractice);
 $('btn-game-back').addEventListener('click', goHome);
 $('btn-submit').addEventListener('click', submitAnswer);
 $('btn-speak').addEventListener('click', () => game.current && speak(game.current.en));
-$('btn-restart-word').addEventListener('click', () => game.current && startStage(1));
+$('btn-restart-word').addEventListener('click', () => game.current && startStage(firstStage()));
 // 🏁 直接考最後一關：這個單字跳過前面的關卡，直接整個拼出來（下一個單字仍從第 1 關開始）
 $('btn-jump-final').addEventListener('click', () => {
   if (!game.current || game.locked) return;
@@ -1215,7 +1248,7 @@ $('btn-clear-again').addEventListener('click', () => {
   saveScore(Math.max(0, loadScore() - 1));
   game.wrongThisWord = false;
   updateCounts();
-  startStage(1);
+  startStage(firstStage());
 });
 
 // 初始化
